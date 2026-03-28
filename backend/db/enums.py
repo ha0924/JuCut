@@ -1,0 +1,89 @@
+import enum
+
+
+class JobStatus(str, enum.Enum):
+    CREATED = "CREATED"
+    AUDIO_EXTRACTING = "AUDIO_EXTRACTING"
+    ASR_PROCESSING = "ASR_PROCESSING"
+    ANALYZING = "ANALYZING"
+    SCRIPT_GENERATING = "SCRIPT_GENERATING"
+    RENDERING = "RENDERING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
+class FileType(str, enum.Enum):
+    SOURCE_VIDEO = "SOURCE_VIDEO"
+    EXTRACTED_AUDIO = "EXTRACTED_AUDIO"
+    ASR_RAW = "ASR_RAW"
+    SUBTITLE_SRT = "SUBTITLE_SRT"
+    SUBTITLE_VTT = "SUBTITLE_VTT"
+    SCENE_THUMBNAIL = "SCENE_THUMBNAIL"
+    CLIP_SEGMENT = "CLIP_SEGMENT"
+    OUTPUT_VIDEO = "OUTPUT_VIDEO"
+    OTHER = "OTHER"
+
+
+class StorageBackend(str, enum.Enum):
+    LOCAL = "LOCAL"
+    OSS = "OSS"
+    S3 = "S3"
+    COS = "COS"
+
+
+class SceneEmotion(str, enum.Enum):
+    SUSPENSE = "SUSPENSE"
+    ROMANCE = "ROMANCE"
+    CONFLICT = "CONFLICT"
+    COMEDY = "COMEDY"
+    DRAMATIC = "DRAMATIC"
+    EMOTIONAL = "EMOTIONAL"
+    ACTION = "ACTION"
+    NEUTRAL = "NEUTRAL"
+    OTHER = "OTHER"
+
+
+class ScriptStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    READY = "READY"
+    ARCHIVED = "ARCHIVED"
+    FAILED = "FAILED"
+
+
+class SegmentType(str, enum.Enum):
+    HOOK = "HOOK"
+    CONFLICT = "CONFLICT"
+    RESOLUTION = "RESOLUTION"
+    HIGHLIGHT = "HIGHLIGHT"
+    CTA = "CTA"
+    TRANSITION = "TRANSITION"
+    OTHER = "OTHER"
+
+
+class LlmCallStatus(str, enum.Enum):
+    SUCCESS = "SUCCESS"
+    FAILED = "FAILED"
+    TIMEOUT = "TIMEOUT"
+    RATE_LIMITED = "RATE_LIMITED"
+    INVALID_RESPONSE = "INVALID_RESPONSE"
+
+
+class LlmCallPurpose(str, enum.Enum):
+    SCENE_ANALYSIS = "SCENE_ANALYSIS"
+    SCRIPT_GENERATION = "SCRIPT_GENERATION"
+    SUBTITLE_CORRECTION = "SUBTITLE_CORRECTION"
+    SUMMARY = "SUMMARY"
+    OTHER = "OTHER"
+
+
+class RenderStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
+class UserRole(str, enum.Enum):
+    ADMIN = "ADMIN"
+    EDITOR = "EDITOR"
+    VIEWER = "VIEWER"
