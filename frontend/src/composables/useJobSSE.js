@@ -1,91 +1,97 @@
-import { ref, onMounted, onUnmounted } from 'vue'
-
 /**
- * SSE 连接管理 Composable。
+ * Composable - useJobSSE
+ * 封装 SSE 订阅逻辑，对接 jobs store 处理事件
  *
- * 使用方式：
- *   const { status, progressPct, stageLabel, isDone, errorMsg } = useJobSSE(jobId)
- *
- * 注意事项：
- * - 组件 unmount 时自动关闭 SSE 连接
- * - 收到 done 事件后不再重连
- * - 若需要 Bearer Token 鉴权，需改用 fetch + ReadableStream
- *
- * @param {string} jobId - 任务 ID
+ * 使用模式（参考 docs/SSE任务执行情况响应.md § 3.2）：
+ *   1. 进入任务详情页 → fetchJob 拉快照
+ *   2. 非终态 → connect(jobId) 建立 SSE
+ *   3. 收 progress → applyProgressEvent
+ *   4. 收 log      → appendLog
+ *   5. 收 done     → applyDoneEvent，disconnect()
+ *   6. onUnmounted → disconnect()
  */
-export function useJobSSE(jobId) {
-  const status = ref(null)
-  const progressPct = ref(0)
-  const stageLabel = ref('等待中...')
-  const isDone = ref(false)
-  const errorMsg = ref(null)
+import { ref, onUnmounted } from 'vue'
+import { useJobsStore } from '../stores/jobs'
+import { getJobEventsUrl } from '../api/jobs'
 
-  let es = null
+export function useJobSSE() {
+  const jobsStore = useJobsStore()
 
-  function connect() {
-    if (!jobId) return
+  /** @type {EventSource|null} */
+  let eventSource = null
+  const connected = ref(false)
 
-    const url = `/api/jobs/${jobId}/events`
-    es = new EventSource(url)
+  /**
+   * 建立 SSE 连接
+   * @param {string} jobId
+   */
+  function connect(jobId) {
+    if (eventSource) disconnect()
 
-    // 进度事件
-    es.addEventListener('progress', (e) => {
+    const url = getJobEventsUrl(jobId)
+    eventSource = new EventSource(url)
+    connected.value = true
+
+    // ── progress 事件：阶段推进 ─────────────────────────────
+    eventSource.addEventListener('progress', (e) => {
       try {
-        const d = JSON.parse(e.data)
-        status.value = d.status
-        progressPct.value = d.progress_pct ?? 0
-        stageLabel.value = d.stage_label ?? '处理中...'
+        const data = JSON.parse(e.data)
+        jobsStore.applyProgressEvent(data)
       } catch (err) {
         console.error('[SSE] progress parse error', err)
       }
     })
 
-    // 终态事件
-    es.addEventListener('done', (e) => {
+    // ── log 事件：执行日志 ──────────────────────────────────
+    eventSource.addEventListener('log', (e) => {
       try {
-        const d = JSON.parse(e.data)
-        status.value = d.status
-        if (d.failure_reason) errorMsg.value = d.failure_reason
-        isDone.value = true
+        const data = JSON.parse(e.data)
+        jobsStore.appendLog(data)
+      } catch (err) {
+        console.error('[SSE] log parse error', err)
+      }
+    })
+
+    // ── done 事件：终态通知 ─────────────────────────────────
+    eventSource.addEventListener('done', (e) => {
+      try {
+        const data = JSON.parse(e.data)
+        jobsStore.applyDoneEvent(data)
       } catch (err) {
         console.error('[SSE] done parse error', err)
       } finally {
-        es?.close()
+        disconnect()
       }
     })
 
-    // 错误事件
-    es.addEventListener('error', (e) => {
-      try {
-        const d = JSON.parse(e.data)
-        errorMsg.value = d.message ?? '连接出错'
-      } catch {
-        errorMsg.value = '连接出错'
+    // ── 连接错误 / 重连 ─────────────────────────────────────
+    eventSource.onerror = async () => {
+      console.warn('[SSE] connection error, attempting recovery...')
+      disconnect()
+      // 重连前先拉快照，防止漏消息（参考文档 § 3.1）
+      if (jobId) {
+        await jobsStore.fetchJob(jobId)
+        const status = jobsStore.currentJob?.status
+        const terminal = status === 'SUCCEEDED' || status === 'FAILED'
+        if (!terminal) {
+          // 短暂延迟后重连
+          setTimeout(() => connect(jobId), 2000)
+        }
       }
-      es?.close()
-    })
-
-    // 连接错误（网络断开等）
-    es.onerror = () => {
-      // 已终态则主动关闭，阻止浏览器自动重连
-      if (isDone.value) es?.close()
     }
   }
 
+  /** 断开 SSE 连接 */
   function disconnect() {
-    es?.close()
-    es = null
+    if (eventSource) {
+      eventSource.close()
+      eventSource = null
+      connected.value = false
+    }
   }
 
-  onMounted(connect)
-  onUnmounted(disconnect)
+  // 组件卸载时自动清理
+  onUnmounted(() => disconnect())
 
-  return {
-    status,
-    progressPct,
-    stageLabel,
-    isDone,
-    errorMsg,
-    disconnect,
-  }
+  return { connect, disconnect, connected }
 }

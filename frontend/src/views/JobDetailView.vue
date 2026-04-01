@@ -1,173 +1,112 @@
+<!--
+  Views - JobDetailView
+  任务详情页：
+    - 展示实时进度（ProgressStepper）
+    - 展示 SSE 日志流
+    - 任务完成后展示 ScriptPanel + ClipList
+-->
 <template>
   <div class="job-detail-view">
-    <!-- 任务不存在 -->
-    <el-result v-if="notFound" icon="warning" title="任务不存在">
-      <template #extra>
-        <el-button type="primary" @click="$router.push('/jobs')">返回列表</el-button>
-      </template>
-    </el-result>
+    <!-- 顶部导航 -->
+    <div class="nav">
+      <router-link to="/jobs">← 返回列表</router-link>
+    </div>
 
-    <template v-else>
-      <!-- 顶部信息栏 -->
-      <div class="job-header">
-        <div>
-          <h2>{{ store.currentJob?.original_filename ?? '任务详情' }}</h2>
-          <JobStatusBadge
-            :status="sseStatus ?? store.currentJob?.status"
-            :progress="sseProgress ?? store.currentJob?.progress_pct"
-          />
-        </div>
-        <el-button @click="$router.push('/jobs')">
-          <el-icon><ArrowLeft /></el-icon>
-          返回列表
-        </el-button>
-      </div>
+    <!-- 加载中 -->
+    <div v-if="jobsStore.loading && !jobsStore.currentJob">加载中...</div>
 
-      <!-- 流水线进度步骤条 -->
-      <el-card shadow="never" style="margin-bottom: 20px">
-        <ProgressStepper
-          :status="sseStatus ?? store.currentJob?.status"
-          :stage-label="sseStageLabel"
-        />
-      </el-card>
+    <template v-else-if="jobsStore.currentJob">
+      <h2>{{ jobsStore.currentJob.original_filename }}</h2>
 
-      <!-- 实时日志（进行中展示） -->
-      <el-card
-        v-if="!isDone"
-        shadow="never"
-        style="margin-bottom: 20px"
-      >
-        <template #header>
-          <span>实时进度</span>
-          <el-tag style="margin-left: 8px" size="small" type="info">{{ sseStageLabel }}</el-tag>
-        </template>
-        <el-progress
-          :percentage="sseProgress ?? 0"
-          status="striped"
-          striped-flow
-          :duration="10"
-        />
-        <div style="margin-top: 12px; color: var(--el-text-color-secondary); font-size: 13px;">
-          {{ sseStageLabel }}
-        </div>
-      </el-card>
-
-      <!-- 失败信息 -->
-      <el-alert
-        v-if="isDone && (sseStatus === 'FAILED')"
-        :title="sseErrorMsg ?? '任务处理失败'"
-        type="error"
-        show-icon
-        style="margin-bottom: 20px"
+      <!-- 进度步骤条 -->
+      <ProgressStepper
+        :status="jobsStore.currentJob.status"
+        :progress-pct="jobsStore.progressPct"
+        :stage-label="jobsStore.currentJob.stage_label"
+        :failure-reason="jobsStore.currentJob.failure_reason"
       />
 
+      <!-- SSE 执行日志面板 -->
+      <div class="log-panel" v-if="!jobsStore.isTerminal || jobsStore.logMessages.length">
+        <h4>执行日志</h4>
+        <div class="log-list">
+          <div
+            v-for="(log, i) in jobsStore.logMessages"
+            :key="i"
+            :class="['log-item', `log-${log.level?.toLowerCase()}`]"
+          >
+            [{{ log.level }}] {{ log.message }}
+          </div>
+        </div>
+      </div>
+
       <!-- 成功结果展示 -->
-      <template v-if="isDone && sseStatus === 'SUCCEEDED'">
-        <el-card shadow="never" style="margin-bottom: 20px">
-          <template #header>
-            <div class="result-header">
-              <el-icon size="18"><Film /></el-icon>
-              <span>广告成片</span>
-            </div>
-          </template>
-          <video
-            v-if="result?.final_video_url"
-            :src="result.final_video_url"
-            controls
-            class="result-video"
-          />
-        </el-card>
+      <template v-if="jobsStore.currentJob.status === 'SUCCEEDED' && jobsStore.currentResult">
+        <div class="result-section">
+          <!-- 成片视频 -->
+          <div class="video-section">
+            <h3>广告成片</h3>
+            <video
+              controls
+              :src="jobsStore.currentResult.output_video_url"
+              style="width: 100%; max-width: 720px"
+            ></video>
+          </div>
 
-        <!-- 广告脚本 -->
-        <ScriptPanel :script="result?.script" style="margin-bottom: 20px" />
+          <!-- 剪辑脚本 -->
+          <ScriptPanel :script="jobsStore.currentResult.edit_script" />
 
-        <!-- 精选片段 -->
-        <ClipList :scenes="result?.scenes ?? []" />
+          <!-- 片段列表 -->
+          <ClipList :clips="jobsStore.currentResult.edit_script?.timeline || []" />
+        </div>
       </template>
+
+      <!-- 失败信息 -->
+      <div v-if="jobsStore.currentJob.status === 'FAILED'" class="failed-panel">
+        <h3>❌ 任务失败</h3>
+        <p>失败阶段：{{ jobsStore.currentJob.failure_step }}</p>
+        <p>失败原因：{{ jobsStore.currentJob.failure_reason }}</p>
+      </div>
     </template>
+
+    <!-- 错误 -->
+    <div v-else-if="jobsStore.error" class="error">{{ jobsStore.error }}</div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { useJobsStore } from '../stores/jobs'
 import { useJobSSE } from '../composables/useJobSSE'
-import JobStatusBadge from '../components/JobStatusBadge.vue'
 import ProgressStepper from '../components/ProgressStepper.vue'
 import ScriptPanel from '../components/ScriptPanel.vue'
 import ClipList from '../components/ClipList.vue'
 
 const route = useRoute()
-const store = useJobsStore()
-const jobId = route.params.id
-
-const notFound = ref(false)
-const result = ref(null)
-
-// SSE 实时进度
-const { status: sseStatus, progressPct: sseProgress, stageLabel: sseStageLabel, isDone, errorMsg: sseErrorMsg } = useJobSSE(jobId)
+const jobsStore = useJobsStore()
+const { connect, disconnect } = useJobSSE()
 
 onMounted(async () => {
-  try {
-    await store.fetchJob(jobId)
-  } catch {
-    notFound.value = true
-    return
-  }
+  const jobId = route.params.jobId
+  await jobsStore.fetchJob(jobId)
 
-  // 若任务已完成，直接加载结果
-  if (store.currentJob?.status === 'SUCCEEDED') {
-    await loadResult()
+  // 非终态才建立 SSE（参考 docs/SSE任务执行情况响应.md § 3.2）
+  if (!jobsStore.isTerminal) {
+    connect(jobId)
   }
 })
-
-// SSE 完成后加载结果
-watch(isDone, async (done) => {
-  if (done && sseStatus.value === 'SUCCEEDED') {
-    await loadResult()
-  }
-})
-
-async function loadResult() {
-  try {
-    result.value = await store.fetchResult(jobId)
-  } catch (e) {
-    ElMessage.error('加载结果失败')
-  }
-}
 </script>
 
 <style scoped>
-.job-detail-view {
-  max-width: 1100px;
-}
-
-.job-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
-
-.job-header h2 {
-  margin: 0 0 8px 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.result-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-
-.result-video {
-  width: 100%;
-  max-height: 480px;
-  border-radius: 8px;
-  background: #000;
-}
+/* TODO: 实现样式 */
+.job-detail-view { max-width: 900px; margin: 40px auto; padding: 24px; }
+.nav { margin-bottom: 24px; }
+.log-panel { background: #1e1e1e; color: #d4d4d4; border-radius: 8px; padding: 16px; margin: 24px 0; max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 12px; }
+.log-item { margin-bottom: 4px; }
+.log-warning { color: #fbbf24; }
+.log-error { color: #f87171; }
+.failed-panel { border: 1px solid #f87171; border-radius: 8px; padding: 16px; background: #fef2f2; }
+.result-section { margin-top: 32px; }
+.error { color: red; }
 </style>

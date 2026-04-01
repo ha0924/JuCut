@@ -1,0 +1,125 @@
+version: "3.9"
+
+# JuCut v2 本地开发环境
+# 启动：docker-compose up -d
+
+services:
+  # ── PostgreSQL ──────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: jucut
+      POSTGRES_PASSWORD: jucut
+      POSTGRES_DB: jucut
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # ── Redis ───────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # ── FastAPI 应用 ─────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jucut:jucut@postgres:5432/jucut
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./:/app
+      - storage_data:/tmp/jucut_storage
+
+  # ── Celery Worker: audio_queue ───────────────────────────────
+  worker-audio:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: celery -A app.workers.celery_app worker -Q audio_queue -c 2 --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jucut:jucut@postgres:5432/jucut
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - storage_data:/tmp/jucut_storage
+
+  # ── Celery Worker: asr_queue ─────────────────────────────────
+  worker-asr:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: celery -A app.workers.celery_app worker -Q asr_queue -c 2 --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jucut:jucut@postgres:5432/jucut
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - storage_data:/tmp/jucut_storage
+
+  # ── Celery Worker: llm_queue ─────────────────────────────────
+  worker-llm:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: celery -A app.workers.celery_app worker -Q llm_queue -c 2 --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jucut:jucut@postgres:5432/jucut
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+
+  # ── Celery Worker: render_queue（高配，单并发）────────────────
+  worker-render:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: celery -A app.workers.celery_app worker -Q render_queue -c 1 --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+asyncpg://jucut:jucut@postgres:5432/jucut
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - storage_data:/tmp/jucut_storage
+
+  # ── Flower（Celery 监控）────────────────────────────────────
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: celery -A app.workers.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+
+volumes:
+  postgres_data:
+  storage_data:

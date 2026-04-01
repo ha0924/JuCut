@@ -1,27 +1,37 @@
+/**
+ * API 层 - 基础 HTTP 客户端
+ * 封装 axios 实例，统一处理：baseURL、请求头、错误拦截
+ */
 import axios from 'axios'
 
-/**
- * 全局唯一 Axios 实例。
- * 所有 API 调用必须通过此实例，不得自行创建 axios 实例。
- */
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '',
-  timeout: 120_000, // 视频上传可能较慢
+  baseURL: BASE_URL,
+  timeout: 30000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
 })
 
-// 响应拦截器：统一记录错误日志
-client.interceptors.response.use(
-  (res) => res,
-  (err) => {
-    console.error(
-      '[API Error]',
-      err.config?.method?.toUpperCase(),
-      err.config?.url,
-      err.response?.status,
-      err.message,
-    )
-    return Promise.reject(err)
+// ── 请求拦截器 ──────────────────────────────────────────────
+client.interceptors.request.use(
+  (config) => {
+    // TODO: 如果引入鉴权，在此处注入 Authorization header
+    return config
   },
+  (error) => Promise.reject(error)
+)
+
+// ── 响应拦截器 ──────────────────────────────────────────────
+client.interceptors.response.use(
+  (response) => response.data,
+  (error) => {
+    const message = error.response?.data?.detail || error.message || '请求失败'
+    console.error('[API Error]', message, error)
+    return Promise.reject(new Error(message))
+  }
 )
 
 export default client
+export { BASE_URL }

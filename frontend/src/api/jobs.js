@@ -1,39 +1,64 @@
+/**
+ * API 层 - Jobs 相关接口
+ * 对应后端：POST/GET /api/jobs/*
+ */
 import client from './client'
 
 /**
- * 上传视频，创建处理任务。
- * @param {File} file - 视频文件
- * @param {Object} params - { targetDuration, adTone }
- * @param {Function} onProgress - 上传进度回调 (0-100)
+ * 创建任务（上传视频）
+ * @param {File} videoFile - 视频文件
+ * @param {Object} options - { targetDurationSeconds, adTone }
+ * @returns {Promise<{job_id: string, status: string, created_at: string}>}
  */
-export const uploadJob = (file, params = {}, onProgress) => {
-  const form = new FormData()
-  form.append('file', file)
-  form.append('target_duration', params.targetDuration ?? 30)
-  form.append('ad_tone', params.adTone ?? 'emotional')
+export async function createJob(videoFile, options = {}) {
+  const formData = new FormData()
+  formData.append('video', videoFile)
+  if (options.targetDurationSeconds) {
+    formData.append('target_duration_seconds', options.targetDurationSeconds)
+  }
+  if (options.adTone) {
+    formData.append('ad_tone', options.adTone)
+  }
 
-  return client.post('/api/jobs', form, {
+  return client.post('/api/jobs', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
-    onUploadProgress: (e) => {
-      if (onProgress && e.total) {
-        onProgress(Math.round((e.loaded / e.total) * 100))
-      }
-    },
   })
 }
 
 /**
- * 获取任务列表（分页）。
+ * 获取任务列表
+ * @param {number} page
+ * @param {number} pageSize
+ * @returns {Promise<{items: Array, total: number, page: number, page_size: number}>}
  */
-export const fetchJobs = (limit = 20, offset = 0) =>
-  client.get('/api/jobs', { params: { limit, offset } })
+export async function listJobs(page = 1, pageSize = 20) {
+  return client.get('/api/jobs', { params: { page, page_size: pageSize } })
+}
 
 /**
- * 获取单个任务状态快照。
+ * 获取任务状态快照（优先 Redis Hash，miss 时回落 DB）
+ * @param {string} jobId
+ * @returns {Promise<JobSnapshot>}
  */
-export const fetchJob = (jobId) => client.get(`/api/jobs/${jobId}`)
+export async function getJob(jobId) {
+  return client.get(`/api/jobs/${jobId}`)
+}
 
 /**
- * 获取任务处理结果（仅 SUCCEEDED 可用）。
+ * 获取任务成功结果（成片URL + 脚本 + 字幕）
+ * @param {string} jobId
+ * @returns {Promise<JobResult>}
  */
-export const fetchResult = (jobId) => client.get(`/api/jobs/${jobId}/result`)
+export async function getJobResult(jobId) {
+  return client.get(`/api/jobs/${jobId}/result`)
+}
+
+/**
+ * 返回 SSE 订阅 URL（由 useJobSSE 直接使用）
+ * @param {string} jobId
+ * @returns {string}
+ */
+export function getJobEventsUrl(jobId) {
+  const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+  return `${base}/api/jobs/${jobId}/events`
+}

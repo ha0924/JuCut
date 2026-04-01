@@ -1,102 +1,132 @@
+/**
+ * Pinia Store - Jobs
+ * 管理任务快照状态、列表、SSE 接收到的增量更新
+ *
+ * 数据流：
+ *   快照 GET /api/jobs/{id} → state.currentJob
+ *   SSE  progress 事件     → patch currentJob
+ *   SSE  done 事件         → 标记终态，触发 result 拉取
+ */
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import * as jobsApi from '../api/jobs'
+import { listJobs, getJob, getJobResult } from '../api/jobs'
 
 export const useJobsStore = defineStore('jobs', () => {
-  // ── state ──────────────────────────────────────────────────────
-  const jobs = ref([])
+  // ── State ─────────────────────────────────────────────────
+  /** @type {import('vue').Ref<Array>} */
+  const jobList = ref([])
+  const jobListTotal = ref(0)
+
+  /** @type {import('vue').Ref<Object|null>} 当前查看的任务快照 */
   const currentJob = ref(null)
+
+  /** @type {import('vue').Ref<Object|null>} 任务完成后的结果 */
   const currentResult = ref(null)
-  const isLoading = ref(false)
-  const total = ref(0)
 
-  // ── getters ────────────────────────────────────────────────────
-  const pendingJobs = computed(() =>
-    jobs.value.filter((j) => !['SUCCEEDED', 'FAILED'].includes(j.status)),
-  )
+  /** @type {import('vue').Ref<string[]>} SSE 日志消息列表（最多 100 条）*/
+  const logMessages = ref([])
 
-  const successJobs = computed(() =>
-    jobs.value.filter((j) => j.status === 'SUCCEEDED'),
-  )
+  const loading = ref(false)
+  const error = ref(null)
 
-  // ── actions ────────────────────────────────────────────────────
-  async function fetchJobs(limit = 20, offset = 0) {
-    isLoading.value = true
+  // ── Getters ───────────────────────────────────────────────
+  const isTerminal = computed(() => {
+    const status = currentJob.value?.status
+    return status === 'SUCCEEDED' || status === 'FAILED'
+  })
+
+  const progressPct = computed(() => currentJob.value?.progress_pct ?? 0)
+
+  // ── Actions ───────────────────────────────────────────────
+
+  /** 加载任务列表 */
+  async function fetchJobList(page = 1, pageSize = 20) {
+    loading.value = true
+    error.value = null
     try {
-      const { data } = await jobsApi.fetchJobs(limit, offset)
-      jobs.value = data.jobs
-      total.value = data.total
+      const res = await listJobs(page, pageSize)
+      jobList.value = res.items ?? []
+      jobListTotal.value = res.total ?? 0
+    } catch (e) {
+      error.value = e.message
     } finally {
-      isLoading.value = false
+      loading.value = false
     }
   }
 
+  /** 加载单个任务快照（进入详情页时调用）*/
   async function fetchJob(jobId) {
-    isLoading.value = true
-    try {
-      const { data } = await jobsApi.fetchJob(jobId)
-      currentJob.value = data
-      // 更新列表中对应项
-      const idx = jobs.value.findIndex((j) => j.id === jobId)
-      if (idx >= 0) jobs.value[idx] = data
-      return data
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  async function uploadVideo(file, params, onProgress) {
-    isLoading.value = true
-    try {
-      const { data } = await jobsApi.uploadJob(file, params, onProgress)
-      // 插入列表头部
-      jobs.value.unshift(data)
-      currentJob.value = data
-      total.value++
-      return data
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  async function fetchResult(jobId) {
-    isLoading.value = true
-    try {
-      const { data } = await jobsApi.fetchResult(jobId)
-      currentResult.value = data
-      return data
-    } finally {
-      isLoading.value = false
-    }
-  }
-
-  function updateJobStatus(jobId, patch) {
-    // SSE 更新时调用，不发请求
-    if (currentJob.value?.id === jobId) {
-      Object.assign(currentJob.value, patch)
-    }
-    const idx = jobs.value.findIndex((j) => j.id === jobId)
-    if (idx >= 0) Object.assign(jobs.value[idx], patch)
-  }
-
-  function clearCurrent() {
-    currentJob.value = null
+    loading.value = true
+    error.value = null
     currentResult.value = null
+    logMessages.value = []
+    try {
+      currentJob.value = await getJob(jobId)
+    } catch (e) {
+      error.value = e.message
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /** 接收 SSE progress 事件，增量更新快照 */
+  function applyProgressEvent(data) {
+    if (!currentJob.value) return
+    currentJob.value = {
+      ...currentJob.value,
+      status: data.status,
+      progress_pct: data.progress_pct,
+      stage_label: data.stage_label,
+    }
+  }
+
+  /** 接收 SSE log 事件，追加日志 */
+  function appendLog(data) {
+    logMessages.value.push(data)
+    if (logMessages.value.length > 100) {
+      logMessages.value.shift()
+    }
+  }
+
+  /** 接收 SSE done 事件，标记终态 */
+  async function applyDoneEvent(data) {
+    if (!currentJob.value) return
+    currentJob.value = {
+      ...currentJob.value,
+      status: data.status,
+      progress_pct: data.progress_pct,
+      failure_reason: data.failure_reason ?? null,
+    }
+    // 成功后自动拉取结果
+    if (data.status === 'SUCCEEDED') {
+      await fetchResult(currentJob.value.job_id)
+    }
+  }
+
+  /** 拉取任务完成结果 */
+  async function fetchResult(jobId) {
+    try {
+      currentResult.value = await getJobResult(jobId)
+    } catch (e) {
+      error.value = e.message
+    }
   }
 
   return {
-    jobs,
+    jobList,
+    jobListTotal,
     currentJob,
     currentResult,
-    isLoading,
-    total,
-    pendingJobs,
-    successJobs,
-    fetchJobs,
+    logMessages,
+    loading,
+    error,
+    isTerminal,
+    progressPct,
+    fetchJobList,
     fetchJob,
-    uploadVideo,
+    applyProgressEvent,
+    appendLog,
+    applyDoneEvent,
     fetchResult,
-    updateJobStatus,
-    clearCurrent,
   }
 })

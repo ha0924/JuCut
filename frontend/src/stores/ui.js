@@ -1,48 +1,38 @@
+/**
+ * Pinia Store - UI
+ * 管理全局 UI 状态（loading、toast 通知、侧边栏等）
+ */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export const useUiStore = defineStore('ui', () => {
-  // 全局 loading（覆盖层）
-  const globalLoading = ref(false)
-  const globalLoadingText = ref('加载中...')
+export const useUIStore = defineStore('ui', () => {
+  // ── State ─────────────────────────────────────────────────
+  /** 全局上传中状态（上传进度条） */
+  const uploading = ref(false)
+  const uploadProgress = ref(0)
 
-  // 通知消息队列
-  const notifications = ref([])
+  /** Toast 通知队列 */
+  const toasts = ref([])
 
-  function setLoading(loading, text = '加载中...') {
-    globalLoading.value = loading
-    globalLoadingText.value = text
-  }
-
-  function addNotification(message, type = 'info', duration = 3000) {
+  // ── Actions ───────────────────────────────────────────────
+  function showToast(message, type = 'info', duration = 3000) {
     const id = Date.now()
-    notifications.value.push({ id, message, type, duration })
-    if (duration > 0) {
-      setTimeout(() => removeNotification(id), duration)
-    }
+    toasts.value.push({ id, message, type })
+    setTimeout(() => {
+      toasts.value = toasts.value.filter((t) => t.id !== id)
+    }, duration)
   }
 
-  function removeNotification(id) {
-    const idx = notifications.value.findIndex((n) => n.id === id)
-    if (idx >= 0) notifications.value.splice(idx, 1)
-  }
-
-  function showSuccess(msg) {
-    addNotification(msg, 'success')
-  }
-
-  function showError(msg) {
-    addNotification(msg, 'error', 5000)
+  function setUploading(val, progress = 0) {
+    uploading.value = val
+    uploadProgress.value = progress
   }
 
   return {
-    globalLoading,
-    globalLoadingText,
-    notifications,
-    setLoading,
-    addNotification,
-    removeNotification,
-    showSuccess,
-    showError,
+    uploading,
+    uploadProgress,
+    toasts,
+    showToast,
+    setUploading,
   }
 })

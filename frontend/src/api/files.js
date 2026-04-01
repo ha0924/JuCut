@@ -1,10 +1,15 @@
 /**
- * 构建任务文件的访问 URL。
- * @param {string} jobId - 任务 ID
- * @param {string} filename - 文件名
- * @returns {string} 文件 URL
+ * API 层 - Files 相关接口
+ * 对应后端：GET /api/files/{job_id}/{filename}
  */
-export const fileUrl = (jobId, filename) => {
-  const base = import.meta.env.VITE_API_BASE_URL || ''
-  return `${base}/api/files/${jobId}/${filename}`
+import { BASE_URL } from './client'
+
+/**
+ * 拼接文件访问 URL
+ * @param {string} jobId
+ * @param {string} filename
+ * @returns {string}
+ */
+export function getFileUrl(jobId, filename) {
+  return `${BASE_URL}/api/files/${jobId}/${filename}`
 }

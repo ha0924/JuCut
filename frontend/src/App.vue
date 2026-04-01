@@ -1,94 +1,61 @@
+<!--
+  根组件 App.vue
+  提供全局布局：顶部导航 + RouterView + Toast 通知
+-->
 <template>
-  <el-container class="app-container">
+  <div id="app">
     <!-- 顶部导航 -->
-    <el-header class="app-header">
-      <div class="header-content">
-        <div class="logo" @click="$router.push('/')">
-          <el-icon size="24"><VideoCamera /></el-icon>
-          <span class="logo-text">短剧广告剪辑 Agent</span>
-        </div>
-        <nav class="nav-links">
-          <router-link to="/" class="nav-link">上传视频</router-link>
-          <router-link to="/jobs" class="nav-link">任务列表</router-link>
-        </nav>
+    <nav class="global-nav">
+      <div class="nav-brand">
+        <span>🎬 JuCut</span>
+        <span class="nav-subtitle">短剧智能剪辑</span>
       </div>
-    </el-header>
+      <div class="nav-links">
+        <router-link to="/jobs">任务列表</router-link>
+        <router-link to="/upload">上传视频</router-link>
+      </div>
+    </nav>
 
     <!-- 主内容区 -->
-    <el-main class="app-main">
-      <router-view />
-    </el-main>
-  </el-container>
+    <main>
+      <RouterView />
+    </main>
+
+    <!-- 全局 Toast 通知 -->
+    <div class="toast-container">
+      <div
+        v-for="toast in uiStore.toasts"
+        :key="toast.id"
+        class="toast"
+        :class="`toast-${toast.type}`"
+      >
+        {{ toast.message }}
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup>
-// App 根组件：布局 + 路由出口
+import { RouterView } from 'vue-router'
+import { useUIStore } from './stores/ui'
+
+const uiStore = useUIStore()
 </script>
 
-<style scoped>
-.app-container {
-  min-height: 100vh;
-  background: var(--el-bg-color-page);
-}
-
-.app-header {
-  background: #fff;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-}
-
-.header-content {
-  width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  color: var(--el-color-primary);
-  font-weight: 600;
-  font-size: 18px;
-  text-decoration: none;
-}
-
-.logo-text {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.nav-links {
-  display: flex;
-  gap: 24px;
-}
-
-.nav-link {
-  color: var(--el-text-color-regular);
-  text-decoration: none;
-  font-size: 14px;
-  padding: 4px 0;
-  border-bottom: 2px solid transparent;
-  transition: all 0.2s;
-}
-
-.nav-link:hover,
-.nav-link.router-link-active {
-  color: var(--el-color-primary);
-  border-bottom-color: var(--el-color-primary);
-}
-
-.app-main {
-  padding: 24px;
-  max-width: 1200px;
-  margin: 0 auto;
-  width: 100%;
-}
+<style>
+/* 全局样式 */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #111; background: #f9fafb; }
+.global-nav { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; background: #fff; border-bottom: 1px solid #e5e7eb; position: sticky; top: 0; z-index: 100; }
+.nav-brand { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+.nav-subtitle { font-size: 13px; color: #6b7280; font-weight: 400; }
+.nav-links { display: flex; gap: 24px; }
+.nav-links a { text-decoration: none; color: #374151; font-size: 14px; }
+.nav-links a.router-link-active { color: #3b82f6; font-weight: 600; }
+main { padding: 0 16px; }
+.toast-container { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column; gap: 8px; z-index: 999; }
+.toast { padding: 12px 20px; border-radius: 8px; color: #fff; font-size: 14px; }
+.toast-info { background: #3b82f6; }
+.toast-success { background: #10b981; }
+.toast-error { background: #ef4444; }
 </style>

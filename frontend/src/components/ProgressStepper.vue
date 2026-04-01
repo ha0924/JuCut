@@ -1,14 +1,38 @@
+<!--
+  Components - ProgressStepper
+  阶段进度步骤条，可视化展示 8 个任务状态
+
+  Props:
+    status         : JobStatus 当前状态
+    progressPct    : 0-100 全局进度
+    stageLabel     : 当前阶段文案（来自 SSE progress 事件）
+    failureReason  : 失败原因（status=FAILED 时显示）
+-->
 <template>
   <div class="progress-stepper">
-    <el-steps :active="activeStep" finish-status="success" align-center>
-      <el-step
+    <!-- 全局进度条 -->
+    <div class="progress-bar-wrapper">
+      <div class="progress-bar" :style="{ width: progressPct + '%' }"></div>
+    </div>
+    <div class="progress-text">{{ progressPct }}% - {{ stageLabel || statusLabel }}</div>
+
+    <!-- 步骤列表 -->
+    <div class="steps">
+      <div
         v-for="step in steps"
-        :key="step.key"
-        :title="step.title"
-        :description="step.key === currentStatus ? stageLabel : step.description"
-        :status="stepStatus(step.key)"
-      />
-    </el-steps>
+        :key="step.status"
+        class="step"
+        :class="stepClass(step.status)"
+      >
+        <div class="step-dot"></div>
+        <div class="step-label">{{ step.label }}</div>
+      </div>
+    </div>
+
+    <!-- 失败原因 -->
+    <div v-if="status === 'FAILED' && failureReason" class="failure-reason">
+      {{ failureReason }}
+    </div>
   </div>
 </template>
 
@@ -17,49 +41,54 @@ import { computed } from 'vue'
 
 const props = defineProps({
   status: { type: String, default: 'CREATED' },
+  progressPct: { type: Number, default: 0 },
   stageLabel: { type: String, default: '' },
+  failureReason: { type: String, default: '' },
 })
 
 const steps = [
-  { key: 'AUDIO_EXTRACTING',  title: '音频提取',  description: 'FFmpeg 提取音频' },
-  { key: 'ASR_PROCESSING',    title: '语音识别',  description: 'Whisper 生成字幕' },
-  { key: 'ANALYZING',         title: 'AI 分析',   description: '场景情感识别' },
-  { key: 'SCRIPT_GENERATING', title: '脚本生成',  description: '广告脚本生成' },
-  { key: 'RENDERING',         title: '剪辑渲染',  description: 'MoviePy 渲染成片' },
+  { status: 'CREATED',           label: '任务创建' },
+  { status: 'AUDIO_EXTRACTING',  label: '音频提取' },
+  { status: 'ASR_PROCESSING',    label: '语音识别' },
+  { status: 'ANALYZING',         label: '剧情分析' },
+  { status: 'SCRIPT_GENERATING', label: '脚本生成' },
+  { status: 'RENDERING',         label: '视频渲染' },
+  { status: 'SUCCEEDED',         label: '完成' },
 ]
 
-const STATUS_INDEX = {
-  CREATED: -1,
-  AUDIO_EXTRACTING: 0,
-  ASR_PROCESSING: 1,
-  ANALYZING: 2,
-  SCRIPT_GENERATING: 3,
-  RENDERING: 4,
-  SUCCEEDED: 5,
-  FAILED: -2,
-}
+const statusOrder = steps.map((s) => s.status)
 
-const currentStatus = computed(() => props.status)
-
-const activeStep = computed(() => {
-  const idx = STATUS_INDEX[props.status] ?? 0
-  return idx >= 0 ? idx : 0
+const currentIndex = computed(() => {
+  if (props.status === 'FAILED') return -1
+  return statusOrder.indexOf(props.status)
 })
 
-function stepStatus(stepKey) {
-  const stepIdx = steps.findIndex((s) => s.key === stepKey)
-  const currentIdx = STATUS_INDEX[props.status] ?? 0
+const statusLabel = computed(() => {
+  const found = steps.find((s) => s.status === props.status)
+  return found?.label || props.status
+})
 
-  if (props.status === 'FAILED') return 'error'
-  if (props.status === 'SUCCEEDED') return 'success'
-  if (stepIdx < currentIdx) return 'success'
-  if (stepIdx === currentIdx) return 'process'
-  return 'wait'
+function stepClass(stepStatus) {
+  if (props.status === 'FAILED') return 'step-failed'
+  const stepIdx = statusOrder.indexOf(stepStatus)
+  if (stepIdx < currentIndex.value) return 'step-done'
+  if (stepIdx === currentIndex.value) return 'step-active'
+  return 'step-pending'
 }
 </script>
 
 <style scoped>
-.progress-stepper {
-  padding: 8px 0;
-}
+/* TODO: 实现样式 */
+.progress-stepper { margin: 24px 0; }
+.progress-bar-wrapper { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+.progress-bar { height: 100%; background: #3b82f6; transition: width 0.5s ease; }
+.progress-text { margin-top: 8px; font-size: 14px; color: #6b7280; }
+.steps { display: flex; gap: 8px; margin-top: 16px; }
+.step { display: flex; flex-direction: column; align-items: center; flex: 1; }
+.step-dot { width: 12px; height: 12px; border-radius: 50%; background: #e5e7eb; }
+.step-label { font-size: 11px; margin-top: 4px; text-align: center; }
+.step-done .step-dot { background: #10b981; }
+.step-active .step-dot { background: #3b82f6; box-shadow: 0 0 0 3px rgba(59,130,246,0.3); }
+.step-failed .step-dot { background: #ef4444; }
+.failure-reason { margin-top: 12px; color: #ef4444; font-size: 14px; }
 </style>

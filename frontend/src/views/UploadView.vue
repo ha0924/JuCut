@@ -1,167 +1,123 @@
+<!--
+  Views - UploadView
+  上传页面：选择视频文件，设置剪辑参数，提交任务
+-->
 <template>
   <div class="upload-view">
-    <el-card class="upload-card" shadow="never">
-      <template #header>
-        <div class="card-header">
-          <el-icon size="20"><Upload /></el-icon>
-          <span>上传短剧视频</span>
-        </div>
-      </template>
+    <h1>上传短剧视频</h1>
+    <p class="subtitle">上传原始短剧视频，系统将自动生成广告成片</p>
 
-      <el-form :model="form" label-width="120px" class="upload-form">
-        <!-- 视频上传区域 -->
-        <el-form-item label="视频文件" required>
-          <VideoUploader
-            v-model:file="form.file"
-            :upload-progress="uploadProgress"
-            @change="handleFileChange"
-          />
-        </el-form-item>
+    <!-- 文件选择区域 -->
+    <div class="upload-area" @click="triggerFileInput" @drop.prevent="onDrop" @dragover.prevent>
+      <input ref="fileInputRef" type="file" accept="video/*" hidden @change="onFileChange" />
+      <div v-if="!selectedFile">
+        <p>点击选择或拖拽视频文件到此处</p>
+        <p class="hint">支持 MP4 / MOV / AVI，建议不超过 2GB</p>
+      </div>
+      <div v-else>
+        <p>已选择：{{ selectedFile.name }}</p>
+        <p class="hint">大小：{{ fileSizeMB }} MB</p>
+      </div>
+    </div>
 
-        <!-- 目标时长 -->
-        <el-form-item label="目标时长（秒）">
-          <el-slider
-            v-model="form.targetDuration"
-            :min="5"
-            :max="300"
-            :step="5"
-            show-input
-            style="max-width: 400px"
-          />
-          <div class="form-hint">广告成片的目标时长，推荐 15-60 秒</div>
-        </el-form-item>
+    <!-- 剪辑参数 -->
+    <div class="params-section">
+      <label>
+        成片目标时长（秒）
+        <input v-model.number="targetDuration" type="number" min="10" max="120" />
+      </label>
+      <label>
+        广告风格
+        <select v-model="adTone">
+          <option value="">不限</option>
+          <option value="emotional">情感向</option>
+          <option value="humor">幽默向</option>
+          <option value="suspense">悬疑向</option>
+        </select>
+      </label>
+    </div>
 
-        <!-- 广告风格 -->
-        <el-form-item label="广告风格">
-          <el-radio-group v-model="form.adTone">
-            <el-radio-button value="emotional">感情向</el-radio-button>
-            <el-radio-button value="humor">幽默风</el-radio-button>
-            <el-radio-button value="epic">史诗感</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
+    <!-- 上传进度 -->
+    <div v-if="uiStore.uploading" class="progress-bar">
+      <div :style="{ width: uiStore.uploadProgress + '%' }"></div>
+      <span>上传中 {{ uiStore.uploadProgress }}%</span>
+    </div>
 
-        <!-- 提交按钮 -->
-        <el-form-item>
-          <el-button
-            type="primary"
-            size="large"
-            :loading="isUploading"
-            :disabled="!form.file"
-            @click="handleSubmit"
-          >
-            <el-icon><VideoPlay /></el-icon>
-            开始剪辑
-          </el-button>
-          <span v-if="isUploading" class="upload-hint">
-            正在上传... {{ uploadProgress }}%
-          </span>
-        </el-form-item>
-      </el-form>
-    </el-card>
+    <!-- 提交按钮 -->
+    <button
+      :disabled="!selectedFile || uiStore.uploading"
+      @click="submitJob"
+    >
+      {{ uiStore.uploading ? '上传中...' : '开始智能剪辑' }}
+    </button>
 
-    <!-- 功能说明 -->
-    <el-card class="info-card" shadow="never">
-      <template #header>工作原理</template>
-      <el-steps direction="vertical" :active="4">
-        <el-step title="① 音频提取" description="FFmpeg 自动提取视频音频" />
-        <el-step title="② 语音识别" description="Whisper API 生成带时间戳字幕" />
-        <el-step title="③ AI 分析 + 脚本生成" description="LLM 分析剧情，生成最优剪辑方案" />
-        <el-step title="④ 自动剪辑渲染" description="MoviePy 自动完成剪辑合成，输出成片" />
-      </el-steps>
-    </el-card>
+    <!-- 错误提示 -->
+    <p v-if="errorMsg" class="error">{{ errorMsg }}</p>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { useJobsStore } from '../stores/jobs'
-import VideoUploader from '../components/VideoUploader.vue'
+import { useUIStore } from '../stores/ui'
+import { createJob } from '../api/jobs'
 
 const router = useRouter()
-const store = useJobsStore()
+const uiStore = useUIStore()
 
-const form = reactive({
-  file: null,
-  targetDuration: 30,
-  adTone: 'emotional',
+const fileInputRef = ref(null)
+const selectedFile = ref(null)
+const targetDuration = ref(30)
+const adTone = ref('')
+const errorMsg = ref('')
+
+const fileSizeMB = computed(() => {
+  return selectedFile.value ? (selectedFile.value.size / 1024 / 1024).toFixed(1) : 0
 })
 
-const isUploading = ref(false)
-const uploadProgress = ref(0)
-
-function handleFileChange(file) {
-  form.file = file
+function triggerFileInput() {
+  fileInputRef.value?.click()
 }
 
-async function handleSubmit() {
-  if (!form.file) {
-    ElMessage.warning('请先选择视频文件')
-    return
+function onFileChange(e) {
+  selectedFile.value = e.target.files[0] || null
+}
+
+function onDrop(e) {
+  const file = e.dataTransfer.files[0]
+  if (file?.type.startsWith('video/')) {
+    selectedFile.value = file
   }
+}
 
-  isUploading.value = true
-  uploadProgress.value = 0
-
+async function submitJob() {
+  if (!selectedFile.value) return
+  errorMsg.value = ''
+  uiStore.setUploading(true, 0)
   try {
-    const job = await store.uploadVideo(
-      form.file,
-      { targetDuration: form.targetDuration, adTone: form.adTone },
-      (pct) => { uploadProgress.value = pct },
-    )
-
-    ElMessage.success('任务创建成功，正在处理...')
-    router.push(`/jobs/${job.id}`)
+    // TODO: 接入上传进度回调（axios onUploadProgress）
+    const result = await createJob(selectedFile.value, {
+      targetDurationSeconds: targetDuration.value,
+      adTone: adTone.value || undefined,
+    })
+    router.push({ name: 'JobDetail', params: { jobId: result.job_id } })
   } catch (e) {
-    const msg = e.response?.data?.detail ?? '上传失败，请重试'
-    ElMessage.error(msg)
+    errorMsg.value = e.message
   } finally {
-    isUploading.value = false
-    uploadProgress.value = 0
+    uiStore.setUploading(false)
   }
 }
 </script>
 
 <style scoped>
-.upload-view {
-  display: grid;
-  grid-template-columns: 1fr 340px;
-  gap: 24px;
-  align-items: start;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-
-.upload-form {
-  padding: 8px 0;
-}
-
-.form-hint {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
-  margin-top: 4px;
-}
-
-.upload-hint {
-  margin-left: 12px;
-  color: var(--el-text-color-secondary);
-  font-size: 14px;
-}
-
-.info-card {
-  position: sticky;
-  top: 24px;
-}
-
-@media (max-width: 768px) {
-  .upload-view {
-    grid-template-columns: 1fr;
-  }
-}
+/* TODO: 实现样式 */
+.upload-view { max-width: 600px; margin: 40px auto; padding: 24px; }
+.upload-area { border: 2px dashed #ccc; border-radius: 8px; padding: 48px; text-align: center; cursor: pointer; }
+.params-section { margin: 24px 0; display: flex; gap: 24px; flex-direction: column; }
+.progress-bar { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; margin: 12px 0; }
+.progress-bar div { height: 100%; background: #3b82f6; transition: width 0.3s; }
+button { width: 100%; padding: 12px; background: #3b82f6; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.error { color: red; margin-top: 8px; }
+.hint { font-size: 12px; color: #888; }
 </style>
